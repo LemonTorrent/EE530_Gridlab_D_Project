@@ -3,18 +3,18 @@ module tape;
 module powerflow {
 	solver_method NR;
 };
-module generators;  		// REMOVE???????
+module generators;  						// REMOVE??????? NOT NEEDED
 module residential {
 	implicit_enduses NONE;
   //implicit_enduses LIGHTS|PLUGS|DISHWASHER|MICROWAVE|FREEZER|REFRIGERATOR|RANGE|CLOTHESWASHER|DRYER;
 };
 
-class player {			// REMOVE???????
+class player {								// REMOVE???????
     double value;
 }
 
 clock {
-	timezone PST8PDT;			// Adjusted to Portland, OR, daylight saving time 
+	timezone PST8PDT;						// Adjusted to Portland, OR, daylight saving time 
 	timestamp '2025-09-01 00:00:00';
 	stoptime '2025-09-02 00:00:00';			// Adjusted time 
 }
@@ -111,7 +111,7 @@ object node {
 
 object transformer {
 	name substation_transformer;
-	phases A|B|C;
+	phases A|B|C;								
 	from Node2;
 	to substation_meter;
 	configuration XFC400;
@@ -119,8 +119,8 @@ object transformer {
 
 object meter {
       name substation_meter;
-      phases ABCN;
-      nominal_voltage 2401.777;     //Updated nominal voltage, it was 4160 
+      phases ABC;								// Removed Neutral "N". Delta-delta connection: three phase conductors, no neutral conductor
+      nominal_voltage 2401.777;				 	//Updated nominal voltage, it was 4160     
 }
 
 object overhead_line {
@@ -130,7 +130,7 @@ object overhead_line {
 	to Node3;
 	length 2000;
 	configuration LC300;
-	nominal_voltage 2401.777;
+	nominal_voltage 2401.777;					
 }
 object node {
 	name Node3;
@@ -138,7 +138,7 @@ object node {
 	voltage_A +2401.777+0.000j;
 	voltage_B -1200.889-2080.000j;
 	voltage_C -1200.889+2080.000j;
-	nominal_voltage 2401.777;			 //Updated nominal voltage, it was 4160 
+	nominal_voltage 2401.777;				 	//Updated nominal voltage, it was 4160  			
 }
 
 object overhead_line {
@@ -148,7 +148,7 @@ object overhead_line {
 	to Node4;
 	length 2000;
 	configuration LC300;
-	nominal_voltage 2401.777;			 //Updated nominal voltage, it was 4160
+	nominal_voltage 2401.777;				 	//Updated nominal voltage, it was 4160			
 }
 
 object node {
@@ -157,7 +157,7 @@ object node {
 	voltage_A +2401.777+0.000j;
 	voltage_B -1200.889-2080.000j;
 	voltage_C -1200.889+2080.000j;
-	nominal_voltage 2401.777;			 //Updated nominal voltage, it was 4160
+	nominal_voltage 2401.777;				 	//Updated nominal voltage, it was 4160			
 }
 
 // ---------------------- TOP POLE TRANSFOMER SECONDARY CONFIGURATION ----------------------
@@ -194,7 +194,7 @@ object triplex_meter{
 	object recorder {
 		property measured_power, measured_real_power, measured_reactive_power, measured_voltage_1, measured_voltage_2, measured_current_1, measured_current_2, measured_current_N, measured_real_energy;
 		interval 60;
-		file "results/output_data/meter_h1.csv";
+		file "results/wip/meter_h1.csv";
 	};
 };
 
@@ -214,13 +214,13 @@ object triplex_load {
 	// HOUSE 1 demand profile
 	object player {
 		property base_power_12;
-		file results/output_data/profile_player_h5_h1.csv;
+		file results/wip/profile_player_h5_h1.csv;
 	};
 	
 	// HOUSE1 triplex load measurement
 	object recorder {
 		name triplex_load_recorder_h1;
-		file results/output_data/triplex_load_h1.csv;
+		file results/wip/triplex_load_h1.csv;
 		property measured_power;
 		interval 60;
 	};
@@ -252,7 +252,7 @@ object house {
 		object recorder {
 			property water_demand, temperature, actual_load;
 			interval 60;
-			file "results/output_data/waterheater_h1.csv";
+			file "results/wip/waterheater_h1.csv";
 		};
     };
 };
@@ -275,7 +275,7 @@ object triplex_meter{
 	object recorder {
 		property measured_power, measured_real_power, measured_reactive_power, measured_voltage_1, measured_voltage_2, measured_current_1, measured_current_2, measured_current_N, measured_real_energy;
 		interval 60;
-		file "results/output_data/meter_h2.csv";
+		file "results/wip/meter_h2.csv";
 	};
 };
 
@@ -295,13 +295,13 @@ object triplex_load {
 	// HOUSE 2 demand profile
 	object player {
 		property base_power_12;
-		file results/output_data/profile_player_h6_h2.csv;
+		file results/wip/profile_player_h6_h2.csv;
 	};
 	
 	// HOUSE 2 triplex load measurement
 	object recorder {
 		name triplex_load_recorder_h2;
-		file results/output_data/triplex_load_h2.csv;
+		file results/wip/triplex_load_h2.csv;
 		property measured_power;
 		interval 60;
 	};
@@ -333,7 +333,7 @@ object house {
 		object recorder {
 			property water_demand, temperature, actual_load;
 			interval 60;
-			file "results/output_data/waterheater_h2.csv";
+			file "results/wip/waterheater_h2.csv";
 		};
     };
 };
@@ -356,7 +356,7 @@ object triplex_meter{
 	object recorder {
 		property measured_power, measured_real_power, measured_reactive_power, measured_voltage_1, measured_voltage_2, measured_current_1, measured_current_2, measured_current_N, measured_real_energy;
 		interval 60;
-		file "results/output_data/meter_h3.csv";
+		file "results/wip/meter_h3.csv";
 	};
 };
 
@@ -376,13 +376,13 @@ object triplex_load {
 	// HOUSE 3 demand profile
 	object player {
 		property base_power_12;
-		file results/output_data/profile_player_h7_h3.csv;
+		file results/wip/profile_player_h7_h3.csv;
 	};
 	
 	// HOUSE 3 triplex load measurement
 	object recorder {
 		name triplex_load_recorder_h3;
-		file results/output_data/triplex_load_h3.csv;
+		file results/wip/triplex_load_h3.csv;
 		property measured_power;
 		interval 60;
 	};
@@ -414,7 +414,7 @@ object house {
 		object recorder {
 			property water_demand, temperature, actual_load;
 			interval 60;
-			file "results/output_data/waterheater_h3.csv";
+			file "results/wip/waterheater_h3.csv";
 		};
     };
 };

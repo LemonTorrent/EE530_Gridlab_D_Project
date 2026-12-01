@@ -29,3 +29,6 @@ T_initial = 120 DegF
 
 All three residential services (5, 6, and 7) maintained voltage magnitudes within the required range of 0.95–1.05 pu throughout the 24-hour simulation. The minimum recorded voltage was 0.9963 pu at House 1, while the maximum was 1.0005 pu. No service-voltage violations were observed.
 
+
+Transformer Connection: The supplied feeder model uses a delta–delta upstream transformer and a single-phase center-tapped PoleTop transformer connected to phase C (CS). Both configurations were retained as provided. Since the model does not explicitly represent the PoleTop primary connection across two phases of the upstream delta, simulation results are interpreted within the assumptions of the supplied GridLAB-D model and do not validate the physical primary-side connection
+

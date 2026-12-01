@@ -50,7 +50,7 @@ def main():
         f"data/household_profiles/house_profile_{args.profile}.csv"
     )
     output_file = Path(
-        "results/output_data/"
+        "results/wip/"
         f"profile_player_h{args.profile}_h{args.house}.csv"
     )
 
