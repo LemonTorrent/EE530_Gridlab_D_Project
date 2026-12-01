@@ -79,7 +79,7 @@ object house {{
     cooling_system_type NONE;
     auxiliary_system_type NONE;
     object waterheater {{
-        name wh_{house_number};
+        name wh_h{house_number};
         location INSIDE;
         tank_volume 50.0;
         tank_setpoint 120.0;

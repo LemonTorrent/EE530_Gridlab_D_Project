@@ -38,7 +38,7 @@ object house {
     cooling_system_type NONE;
     auxiliary_system_type NONE;
     object waterheater {
-        name wh_1;
+        name wh_h1;
         location INSIDE;
         tank_volume 50.0;
         tank_setpoint 120.0;
@@ -108,7 +108,7 @@ object house {
     cooling_system_type NONE;
     auxiliary_system_type NONE;
     object waterheater {
-        name wh_2;
+        name wh_h2;
         location INSIDE;
         tank_volume 50.0;
         tank_setpoint 120.0;
@@ -178,7 +178,7 @@ object house {
     cooling_system_type NONE;
     auxiliary_system_type NONE;
     object waterheater {
-        name wh_5;
+        name wh_h5;
         location INSIDE;
         tank_volume 50.0;
         tank_setpoint 120.0;
