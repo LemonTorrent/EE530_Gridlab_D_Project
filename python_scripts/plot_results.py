@@ -129,7 +129,7 @@ def plot_run(case: str, rating: str, meter_paths: dict[int, Path]) -> None:
     }
     heater_power = {
         house: real_power(
-            require_column(waterheater_frames[house], "actual_power", waterheater_paths[house]),
+            require_column(waterheater_frames[house], "actual_load", waterheater_paths[house]),
             waterheater_paths[house],
             "actual_power",
         )

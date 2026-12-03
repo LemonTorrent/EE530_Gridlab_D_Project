@@ -63,7 +63,7 @@ object recorder {
 
 object recorder {
     parent wh_h1;
-    property actual_power,temperature,water_demand;
+    property actual_power,temperature,water_demand, actual_load;
     interval 60;
     file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_wh1.csv";
 }
@@ -133,7 +133,7 @@ object recorder {
 
 object recorder {
     parent wh_h2;
-    property actual_power,temperature,water_demand;
+    property actual_power,temperature,water_demand, actual_load;
     interval 60;
     file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_wh2.csv";
 }
@@ -203,7 +203,7 @@ object recorder {
 
 object recorder {
     parent wh_h3;
-    property actual_power,temperature,water_demand;
+    property actual_power,temperature,water_demand, actual_load;
     interval 60;
     file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_wh3.csv";
 }
