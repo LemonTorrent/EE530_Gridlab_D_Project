@@ -99,14 +99,14 @@ object recorder {{
     parent meter_h{house_number};
     property measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1;
     interval 60;
-    file "out_${{CASE_NAME}}_${{XFMR_KVA}}kVA_m{house_number}.csv";
+    file "results/out_${{CASE_NAME}}_${{XFMR_KVA}}kVA_m{house_number}.csv";
 }}
 
 object recorder {{
     parent wh_h{house_number};
     property actual_power,temperature,water_demand;
     interval 60;
-    file "out_${{CASE_NAME}}_${{XFMR_KVA}}kVA_wh{house_number}.csv";
+    file "results/out_${{CASE_NAME}}_${{XFMR_KVA}}kVA_wh{house_number}.csv";
 }}""")
 
 MODEL_FRAGMENT.write_text("\n\n".join(house_objects) + "\n", encoding="utf-8")
