@@ -103,7 +103,7 @@ object recorder {{
 }}
 
 object recorder {{
-    parent wh_{house_number};
+    parent wh_h{house_number};
     property actual_power,temperature,water_demand;
     interval 60;
     file "out_${{CASE_NAME}}_${{XFMR_KVA}}kVA_wh{house_number}.csv";
