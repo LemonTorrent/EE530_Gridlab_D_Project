@@ -58,14 +58,14 @@ object recorder {
     parent meter_h1;
     property measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1;
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_m1.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_m1.csv";
 }
 
 object recorder {
-    parent wh_1;
-    property actual_power,temperature,water_demand;
+    parent wh_h1;
+    property actual_power,temperature,water_demand, actual_load;
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_wh1.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_wh1.csv";
 }
 
 // HOUSE 2
@@ -128,14 +128,14 @@ object recorder {
     parent meter_h2;
     property measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1;
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_m2.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_m2.csv";
 }
 
 object recorder {
-    parent wh_2;
-    property actual_power,temperature,water_demand;
+    parent wh_h2;
+    property actual_power,temperature,water_demand, actual_load;
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_wh2.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_wh2.csv";
 }
 
 // HOUSE 3
@@ -198,12 +198,12 @@ object recorder {
     parent meter_h3;
     property measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1;
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_m3.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_m3.csv";
 }
 
 object recorder {
-    parent wh_3;
-    property actual_power,temperature,water_demand;
+    parent wh_h3;
+    property actual_power,temperature,water_demand, actual_load;
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_wh3.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_wh3.csv";
 }
