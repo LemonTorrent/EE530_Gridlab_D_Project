@@ -88,7 +88,7 @@ object triplex_load {{
     power_pf_12     0.95;
     object player {{
         property base_power_12;
-        file "GridLAB-D_models/house_{house_number}_load.player";
+        file "GridLAB-D_models/house_{house_number}_load.player";   
     }};
 }}
 
@@ -119,17 +119,32 @@ object house {{
 
 object recorder {{
     parent meter_h{house_number};
-    property measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1, measured_current_2;    
+    property measured_real_energy,measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1, measured_current_2;    
     interval 60;
     file "out_${{CASE_NAME}}_${{XFMR_KVA}}kVA_m{house_number}.csv";
 }}
 
+
 object recorder {{
     parent wh_h{house_number};                                      
-    property actual_power,temperature,water_demand;
+    property actual_load,temperature,water_demand;
     interval 60;
     file "out_${{CASE_NAME}}_${{XFMR_KVA}}kVA_wh{house_number}.csv";
 }}""")
 
-MODEL_FRAGMENT.write_text("\n\n".join(house_objects) + "\n", encoding="utf-8")
+
+source_recorder = f"""
+object recorder {{
+    parent substation_meter;
+    property measured_real_energy,measured_real_power,measured_reactive_power;
+    interval 60;
+    file "out_${{CASE_NAME}}_${{XFMR_KVA}}kVA_source.csv";
+}}"""
+
+MODEL_FRAGMENT.write_text("\n\n".join(house_objects) + "\n\n" + source_recorder,encoding="utf-8")
 print(f"Generated load players and model objects for {len(profiles)} houses.")
+
+
+
+#MODEL_FRAGMENT.write_text("\n\n".join(house_objects) + "\n", encoding="utf-8")
+#print(f"Generated load players and model objects for {len(profiles)} houses.")

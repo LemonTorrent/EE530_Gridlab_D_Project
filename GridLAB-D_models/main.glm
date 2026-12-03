@@ -208,7 +208,7 @@ object triplex_node {
 // ==========================================
 object recorder {
     parent shared_xfmr;
-    property power_in, current_in_C;
+    property power_in,power_out,current_in_C;
     interval 60;
     file "out_${CASE_NAME}_${XFMR_KVA}kVA_xfmr.csv";
 }
