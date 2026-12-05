@@ -210,5 +210,35 @@ object recorder {
     parent shared_xfmr;
     property power_in,power_out,current_in_C;
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_xfmr.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_xfmr.csv";
+}
+
+object recorder {
+    parent substation_meter;
+    property measured_real_energy,measured_real_power,measured_reactive_power,voltage_A,voltage_B,voltage_C;
+    interval 60;
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_submeter.csv";
+}
+
+// Verify ZIP fractions loaded by GridLAB-D.
+
+object recorder {
+    parent load_h1;
+    property impedance_fraction_12,current_fraction_12,power_fraction_12;
+    interval 60;
+    file "results/check/check_${CASE_NAME}_house1.csv";
+}
+
+object recorder {
+    parent load_h2;
+    property impedance_fraction_12,current_fraction_12,power_fraction_12;
+    interval 60;
+    file "results/check/check_${CASE_NAME}_house2.csv";
+}
+
+object recorder {
+    parent load_h3;
+    property impedance_fraction_12,current_fraction_12,power_fraction_12;
+    interval 60;
+    file "results/check/check_${CASE_NAME}_house3.csv";
 }
