@@ -1,5 +1,5 @@
 case,zip_fractions_Z_I_P,peak_coincident_apparent_power_kVA,minimum_service_voltage_V,daily_service_energy_kWh
-Constant power,0 / 0 / 1,16.598819,119.676000,88.185159
-Constant current,0 / 1 / 0,16.596065,119.677000,88.171720
-Constant impedance,1 / 0 / 0,16.584203,119.677000,88.155750
-Mixed ZIP,0.4 / 0.3 / 0.3,16.592142,119.677000,88.169345
+Constant power,0 / 0 / 1,10.483453,119.698000,59.728819
+Constant current,0 / 1 / 0,10.481784,119.699000,59.722809
+Constant impedance,1 / 0 / 0,10.480069,119.699000,59.715919
+Mixed ZIP,0.4 / 0.3 / 0.3,10.481600,119.699000,59.721843
