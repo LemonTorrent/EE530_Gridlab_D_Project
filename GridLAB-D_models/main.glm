@@ -210,5 +210,5 @@ object recorder {
     parent shared_xfmr;
     property power_in, current_in_C;
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_xfmr.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_xfmr.csv";
 }

@@ -1,0 +1,3 @@
+case,transformer_rating_kVA,samples,interval_seconds,source_peak_kW,service_peak_kW,minimum_source_minus_service_W,maximum_source_minus_service_W,source_energy_kWh,service_energy_kWh,source_minus_service_energy_kWh,energy_difference_percent_of_source,power_balance_check,energy_balance_check,source_at_least_service_each_sample
+const_P,25,1440,60,16.4413,16.314220000000002,0.5739999999998417,127.07999999999993,88.09160400000003,87.7117649833334,0.3798390166666662,0.43118640076830256,PASS,PASS,True
+const_P,400,1440,60,16.5917,16.56701,0.12099999999986721,24.7599999999984,88.26219933333346,88.18515883333342,0.07704050000000014,0.08728595093019025,PASS,PASS,True
