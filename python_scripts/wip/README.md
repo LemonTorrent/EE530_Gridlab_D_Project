@@ -46,3 +46,38 @@ balance difference.
 It saves per-sample power and cumulative energy to
 `results/source_to_service_<case>_<rating>kVA.csv`, run summaries to
 `results/source_to_service_summary.csv`, and an SVG comparison view to `figures/`.
+
+## Running and comparing the four ZIP cases
+
+The ZIP fractions apply only to the three `triplex_load` objects. Each household
+player uses `base_power_12` in VA, generated from the same real-power profile
+using `profile kW * 1000 / 0.95`. The three ZIP component power factors remain
+0.95 lagging for every case; 0.95 is a study assumption, not a measured profile
+property. The explicit water heaters, water draws, model initial conditions,
+and network configuration stay unchanged across runs.
+
+From the project root, run these full-day cases with the same 400 kVA service
+transformer:
+
+```powershell
+gridlabd -D Z_FRAC=0.0 -D I_FRAC=0.0 -D P_FRAC=1.0 -D CASE_NAME=const_P -D XFMR_KVA=400 GridLAB-D_models\main.glm
+gridlabd -D Z_FRAC=0.0 -D I_FRAC=1.0 -D P_FRAC=0.0 -D CASE_NAME=const_I -D XFMR_KVA=400 GridLAB-D_models\main.glm
+gridlabd -D Z_FRAC=1.0 -D I_FRAC=0.0 -D P_FRAC=0.0 -D CASE_NAME=const_Z -D XFMR_KVA=400 GridLAB-D_models\main.glm
+gridlabd -D Z_FRAC=0.4 -D I_FRAC=0.3 -D P_FRAC=0.3 -D CASE_NAME=mixed_ZIP -D XFMR_KVA=400 GridLAB-D_models\main.glm
+```
+
+Each run records the three service meters (including their explicit water
+heaters). After all four runs complete, generate the ZIP comparison table and
+explanation:
+
+```powershell
+py python_scripts\zip_comparison.py
+```
+
+The script requires all four sets of 1,440 one-minute service-meter recorder
+files for the selected transformer rating. It writes the table and
+voltage-dependence explanation to `documentation/zip_case_comparison.md` and
+the numerical values to `results/zip_case_comparison.csv`. It compares the
+maximum coincident apparent power calculated from summed service-meter P and
+Q, minimum voltage across the three meters' two measured service legs, and
+integrated daily service real energy.
