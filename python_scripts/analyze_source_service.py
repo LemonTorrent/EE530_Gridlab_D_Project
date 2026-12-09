@@ -183,6 +183,10 @@ METER_FILES = {
     house_number: RESULTS_DIR / f"out_{RECORDER_CASE_NAME}_m{house_number}.csv"
     for house_number in SELECTED_HOUSES
 }
+WATER_HEATER_FILES = {
+    house_number: RESULTS_DIR / f"out_{RECORDER_CASE_NAME}_wh{house_number}.csv"
+    for house_number in SELECTED_HOUSES
+}
 POLE_TOP_TRANSFORMER_FILE = RESULTS_DIR / f"out_{RECORDER_CASE_NAME}_xfmr.csv"
 
 
@@ -359,6 +363,105 @@ transformer_input = transformer_input_complex.apply(lambda x: x.real)
 transformer_input_q = transformer_input_complex.apply(lambda x: x.imag)
 transformer_output = transformer_output_complex.apply(lambda x: x.real)
 transformer_output_q = transformer_output_complex.apply(lambda x: x.imag)
+
+# Timestamp-aligned real-power differences for the current case's figure.
+# Table 1 separately calculates these boundaries for all four load-model cases.
+high_side_difference_w = sub_meter_power - transformer_input
+low_side_difference_w = transformer_output - combined_service_power
+
+# Task 2 peak-demand calculations. Household-profile demand excludes the
+# water heater; service-meter demand includes both downstream loads.
+household_profile_dir = PROJECT_ROOT / "data" / "household_profiles"
+household_peak_results = {}
+for house_number in SELECTED_HOUSES:
+    profile_file = household_profile_dir / f"house_profile_{house_number}.csv"
+    if not profile_file.is_file():
+        raise FileNotFoundError(
+            f"Household profile not found: {profile_file}. "
+            "Expected the original house_profile_N.csv input file."
+        )
+    profile_df = pd.read_csv(profile_file)
+    required_profile_columns = {"Time", "house power (kW)"}
+    missing_profile_columns = required_profile_columns.difference(profile_df.columns)
+    if missing_profile_columns:
+        raise ValueError(
+            f"{profile_file.name} is missing columns: "
+            f"{', '.join(sorted(missing_profile_columns))}"
+        )
+    profile_power = pd.to_numeric(profile_df["house power (kW)"], errors="raise")
+    peak_index = profile_power.idxmax()
+    household_peak_results[house_number] = {
+        "peak_kw": profile_power.loc[peak_index],
+        "timestamp": profile_df.loc[peak_index, "Time"],
+    }
+
+service_peak_results = {}
+for house_number, df in meter_dfs.items():
+    service_power = df["measured_real_power"]
+    peak_index = service_power.idxmax()
+    service_peak_results[house_number] = {
+        "peak_kw": service_power.loc[peak_index] / 1000.0,
+        "timestamp": df.loc[peak_index, "timestamp"],
+    }
+
+# Water-heater actual_load is recorded in kW. Validate its timestamps against
+# the service-meter recorders before extracting each heater's peak.
+water_heater_dfs = {}
+water_heater_peak_results = {}
+for house_number, file_path in WATER_HEATER_FILES.items():
+    water_heater_df = read_recorder(file_path)
+    required_water_heater_columns = {
+        "timestamp", "actual_load", "temperature", "water_demand"
+    }
+    missing_water_heater_columns = (
+        required_water_heater_columns.difference(water_heater_df.columns)
+    )
+    if missing_water_heater_columns:
+        raise ValueError(
+            f"{file_path.name} is missing columns: "
+            f"{', '.join(sorted(missing_water_heater_columns))}"
+        )
+    if len(water_heater_df) != EXPECTED_READINGS:
+        raise ValueError(
+            f"{file_path.name} contains {len(water_heater_df)} readings; "
+            f"expected {EXPECTED_READINGS}."
+        )
+    if water_heater_df["timestamp"].tolist() != sub_meter_timestamps:
+        raise ValueError(
+            f"House {house_number} water-heater timestamps do not match "
+            "the service-meter recorder."
+        )
+
+    for column in ("actual_load", "temperature", "water_demand"):
+        water_heater_df[column] = pd.to_numeric(
+            water_heater_df[column], errors="raise"
+        )
+
+    water_heater_dfs[house_number] = water_heater_df
+    heater_power = water_heater_df["actual_load"]
+    peak_index = heater_power.idxmax()
+    water_heater_peak_results[house_number] = {
+        "peak_kw": heater_power.loc[peak_index],
+        "timestamp": water_heater_df.loc[peak_index, "timestamp"],
+    }
+
+# Sum P and Q at each timestamp before calculating apparent power.
+# This preserves coincidence and avoids adding non-coincident individual peaks.
+combined_service_apparent_power = (
+    combined_service_power.pow(2) + combined_reactive_power.pow(2)
+).pow(0.5)
+secondary_peak_index = combined_service_apparent_power.idxmax()
+secondary_peak_kva = combined_service_apparent_power.loc[secondary_peak_index] / 1000.0
+secondary_peak_timestamp = sub_meter_timestamps[secondary_peak_index]
+
+transformer_input_apparent_power = transformer_input_complex.apply(abs)
+transformer_peak_index = transformer_input_apparent_power.idxmax()
+transformer_peak_kva = transformer_input_apparent_power.loc[transformer_peak_index] / 1000.0
+transformer_peak_timestamp = transformer_df.loc[transformer_peak_index, "timestamp"]
+transformer_real_peak_index = transformer_input.idxmax()
+transformer_real_peak_kw = transformer_input.loc[transformer_real_peak_index] / 1000.0
+transformer_real_peak_timestamp = transformer_df.loc[transformer_real_peak_index, "timestamp"]
+
 transformer_average_input_q = transformer_input_q.mean() / 1000.0
 transformer_average_output_q = transformer_output_q.mean() / 1000.0
 transformer_loss = transformer_input - transformer_output
@@ -398,110 +501,738 @@ print(f"Sampling interval: {SAMPLING_INTERVAL} seconds\n")
 def fmt_sig(value, significant=3):
     if value is None:
         return "--"
+    if isinstance(value, str):
+        return value
     if pd.isna(value):
         return "n/a"
     return f"{value:.{significant}g}"
 
-table_rows = [
-    ("Sub-meter", sub_meter_average_power, sub_meter_average_reactive_power, sub_meter_energy),
-    ("Pole-top XFMR input", transformer_average_input, transformer_average_input_q, None),
-    ("Pole-top XFMR output", transformer_average_output, transformer_average_output_q, None),
-]
-for house_number in SELECTED_HOUSES:
-    result = house_results[house_number]
-    table_rows.append((
-        f"House {house_number}", result["average_power"],
-        result["average_reactive_power"], result["energy"]
+
+def print_table_first_column_left(df, formatters=None):
+    """Print with the first column left-aligned and remaining columns centered."""
+    formatters = formatters or {}
+    headers = [str(column) for column in df.columns]
+    rows = []
+    for row in df.itertuples(index=False, name=None):
+        rows.append([
+            formatters[column](value) if column in formatters else str(value)
+            for column, value in zip(df.columns, row)
+        ])
+    widths = [
+        max([len(headers[i])] + [len(row[i]) for row in rows])
+        for i in range(len(headers))
+    ]
+    print("  ".join(headers[i].center(widths[i]) for i in range(len(headers))))
+    print("  ".join("-" * width for width in widths))
+    for row in rows:
+        print("  ".join(
+            row[i].ljust(widths[i]) if i == 0 else row[i].center(widths[i])
+            for i in range(len(row))
+        ))
+
+
+def print_table_with_wrapped_headers(df, header_lines, formatters=None):
+    """Print a compact table with centered multi-line headers and a left-aligned first column."""
+    formatters = formatters or {}
+    headers = [header_lines.get(column, str(column)).split("\n") for column in df.columns]
+    rows = []
+    for row in df.itertuples(index=False, name=None):
+        rows.append([
+            formatters[column](value) if column in formatters else str(value)
+            for column, value in zip(df.columns, row)
+        ])
+    widths = [
+        max([max(len(line) for line in headers[i])] + [len(row[i]) for row in rows])
+        for i in range(len(headers))
+    ]
+    header_height = max(len(lines) for lines in headers)
+    for line_index in range(header_height):
+        print("  ".join(
+            (headers[i][line_index] if line_index < len(headers[i]) else "").center(widths[i])
+            for i in range(len(headers))
+        ))
+    print("  ".join("-" * width for width in widths))
+    for row in rows:
+        print("  ".join(
+            row[i].ljust(widths[i]) if i == 0 else row[i].center(widths[i])
+            for i in range(len(row))
+        ))
+
+# Compare average P and Q across the source-to-service boundaries for all four
+# load-model cases. Each case contributes three rows: high-side network,
+# pole-top transformer, and low-side network.
+comparison_cases = ("const_Z", "const_I", "const_P", "ZIP")
+boundary_rows = []
+daily_energy_rows = []
+missing_table2_files = []
+
+for comparison_case in comparison_cases:
+    case_recorder_name = (
+        f"{comparison_case}_{TRANSFORMER_RATING_KVA:g}kVA"
+    )
+    case_submeter_file = RESULTS_DIR / (
+        f"out_{case_recorder_name}_submeter.csv"
+    )
+    case_transformer_file = RESULTS_DIR / (
+        f"out_{case_recorder_name}_xfmr.csv"
+    )
+    case_service_files = {
+        house_number: RESULTS_DIR / (
+            f"out_{case_recorder_name}_m{house_number}.csv"
+        )
+        for house_number in SELECTED_HOUSES
+    }
+    required_files = [
+        case_submeter_file, case_transformer_file,
+        *case_service_files.values(),
+    ]
+    missing = [file.name for file in required_files if not file.is_file()]
+    if missing:
+        missing_table2_files.extend(missing)
+        continue
+
+    case_submeter_df = check_recorder(
+        read_recorder(case_submeter_file), case_submeter_file.name
+    )
+    case_transformer_df = read_recorder(case_transformer_file)
+    case_service_dfs = {
+        house_number: check_recorder(
+            read_recorder(file_path), file_path.name
+        )
+        for house_number, file_path in case_service_files.items()
+    }
+    case_timestamps = case_submeter_df["timestamp"].tolist()
+    for file_name, case_df in [
+        (case_transformer_file.name, case_transformer_df),
+        *[(case_service_files[h].name, case_service_dfs[h])
+          for h in SELECTED_HOUSES],
+    ]:
+        if case_df["timestamp"].tolist() != case_timestamps:
+            raise ValueError(
+                f"{file_name} timestamps do not match the {comparison_case} "
+                "sub-meter recorder."
+            )
+
+    case_transformer_required = {"power_in", "power_out"}
+    missing_columns = case_transformer_required.difference(
+        case_transformer_df.columns
+    )
+    if missing_columns:
+        raise ValueError(
+            f"{case_transformer_file.name} is missing columns: "
+            f"{', '.join(sorted(missing_columns))}"
+        )
+
+    case_sub_p = case_submeter_df["measured_real_power"]
+    case_sub_q = case_submeter_df["measured_reactive_power"]
+    case_xfmr_in = case_transformer_df["power_in"].apply(complex_value)
+    case_xfmr_out = case_transformer_df["power_out"].apply(complex_value)
+    case_xfmr_in_p = case_xfmr_in.apply(lambda value: value.real)
+    case_xfmr_in_q = case_xfmr_in.apply(lambda value: value.imag)
+    case_xfmr_out_p = case_xfmr_out.apply(lambda value: value.real)
+    case_xfmr_out_q = case_xfmr_out.apply(lambda value: value.imag)
+    case_service_p = sum(
+        case_service_dfs[h]["measured_real_power"]
+        for h in SELECTED_HOUSES
+    )
+    case_service_q = sum(
+        case_service_dfs[h]["measured_reactive_power"]
+        for h in SELECTED_HOUSES
+    )
+
+    boundaries = [
+        (
+            "High side: Sub-meter -> Pole-top XFMR input",
+            case_sub_p, case_xfmr_in_p, case_sub_q, case_xfmr_in_q,
+        ),
+        (
+            "Transformer: Pole-top XFMR input -> output",
+            case_xfmr_in_p, case_xfmr_out_p,
+            case_xfmr_in_q, case_xfmr_out_q,
+        ),
+        (
+            "Low side: Pole-top XFMR output -> customer meters",
+            case_xfmr_out_p, case_service_p,
+            case_xfmr_out_q, case_service_q,
+        ),
+    ]
+
+    for boundary_name, upstream_p, downstream_p, upstream_q, downstream_q in boundaries:
+        p_difference = upstream_p - downstream_p
+        q_difference = upstream_q - downstream_q
+        energy_loss_kwh = (
+            p_difference.iloc[:-1].sum() * interval_hours / 1000.0
+        )
+        boundary_rows.append((
+            comparison_case, boundary_name,
+            upstream_p.mean() / 1000.0,
+            downstream_p.mean() / 1000.0,
+            p_difference.mean(),
+            upstream_q.mean() / 1000.0,
+            downstream_q.mean() / 1000.0,
+            q_difference.mean(),
+            energy_loss_kwh,
+        ))
+
+    # Compare daily cumulative energy at the substation and customer meters.
+    # Recorder energy is stored in Wh, so convert to kWh.
+    case_substation_energy_kwh = (
+        case_submeter_df["measured_real_energy"].iloc[-1] / 1000.0
+    )
+    case_customer_energy_kwh = sum(
+        case_service_dfs[h]["measured_real_energy"].iloc[-1]
+        for h in SELECTED_HOUSES
+    ) / 1000.0
+    case_energy_loss_kwh = (
+        case_substation_energy_kwh - case_customer_energy_kwh
+    )
+    daily_energy_rows.append((
+        comparison_case,
+        case_substation_energy_kwh,
+        case_customer_energy_kwh,
+        case_energy_loss_kwh,
     ))
-table_rows.append((
-    "Combined customer meters", combined_average_power,
-    combined_average_reactive_power, combined_energy
-))
 
-print("AVERAGE POWER AND CUMULATIVE ACTIVE ENERGY")
+print("\nTABLE 1. SOURCE-TO-SERVICE POWER AND ENERGY COMPARISON BY CASE")
+# Arrange the four load-model cases side by side so each boundary metric can
+# be compared directly across cases.
+metric_definitions = [
+    ("Upstream P (kW)", 2, "{:.3f}"),
+    ("Downstream P (kW)", 3, "{:.3f}"),
+    ("Delta P (W)", 4, "{:.3f}"),
+    ("Upstream Q (kvar)", 5, "{:.3f}"),
+    ("Downstream Q (kvar)", 6, "{:.3f}"),
+    ("Delta Q (var)", 7, "{:.3f}"),
+]
+boundary_order = [
+    "High side: Sub-meter -> Pole-top XFMR input",
+    "Transformer: Pole-top XFMR input -> output",
+    "Low side: Pole-top XFMR output -> customer meters",
+]
+wide_table_rows = []
+for boundary_name in boundary_order:
+    matching_rows = {
+        row[0]: row for row in boundary_rows if row[1] == boundary_name
+    }
+    for metric_name, value_index, value_format in metric_definitions:
+        display_row = {"Boundary / measurement": f"{boundary_name} | {metric_name}"}
+        for case_name in comparison_cases:
+            value = matching_rows[case_name][value_index] if case_name in matching_rows else None
+            display_row[case_name] = (
+                value_format.format(value)
+                if value is not None else "n/a"
+            )
+        wide_table_rows.append(display_row)
+
+energy_metric_definitions = [
+    ("Substation meter energy (kWh)", 1),
+    ("Customer combined meter energy (kWh)", 2),
+    ("Energy loss (kWh)", 3),
+]
+energy_by_case = {row[0]: row for row in daily_energy_rows}
+for metric_name, value_index in energy_metric_definitions:
+    display_row = {"Boundary / measurement": metric_name}
+    for case_name in comparison_cases:
+        display_row[case_name] = "{:.3f}".format(
+            energy_by_case[case_name][value_index]
+        )
+    wide_table_rows.append(display_row)
+
+table_2 = pd.DataFrame(wide_table_rows, columns=[
+    "Boundary / measurement", *comparison_cases
+])
+print_table_first_column_left(table_2)
+if missing_table2_files:
+    print("Table 1 is incomplete. Missing recorder files:")
+    for missing_file in sorted(set(missing_table2_files)):
+        print(f"  - {missing_file}")
 print(
-    f"{'Measurement point':<27}{'P (kW)':>12}{'Q (kvar)':>12}"
-    f"{'Energy (kWh)':>15}"
+    "Note: Each network boundary is reported separately. P and Q are average "
+    "real and reactive power; Delta is upstream minus downstream. The final "
+    "three rows compare cumulative daily energy at the substation meter and "
+    "the combined customer meters; energy loss is their difference."
 )
-print("-" * 66)
-for name, p_kw, q_kvar, energy in table_rows:
-    print(
-        f"{name:<27}{fmt_sig(p_kw):>12}{fmt_sig(q_kvar):>12}"
-        f"{fmt_sig(energy):>15}"
+
+def format_time(timestamp):
+    """Extract the clock time, avoiding the timezone abbreviation."""
+    match = re.search(r"\b(\d{2}:\d{2}:\d{2})\b", str(timestamp))
+    return match.group(1) if match else str(timestamp)
+
+
+def extrema_summary(series, timestamps, magnitude=False):
+    """Return maximum/minimum values and times, plus the arithmetic mean."""
+    values = series.apply(abs) if magnitude else pd.to_numeric(series, errors="raise")
+    max_index = values.idxmax()
+    min_index = values.idxmin()
+    return {
+        "Maximum": values.loc[max_index],
+        "Time of max": format_time(timestamps.loc[max_index]),
+        "Minimum": values.loc[min_index],
+        "Time of min": format_time(timestamps.loc[min_index]),
+        "Average": values.mean(),
+    }
+
+
+print("\nTABLE 2. HOUSEHOLD, SERVICE, AND WATER-HEATER MEASUREMENTS")
+combined_rows = []
+
+for house_number in SELECTED_HOUSES:
+    service_result = service_peak_results[house_number]
+    household_result = household_peak_results[house_number]
+    heater_df = water_heater_dfs[house_number]
+
+    # Service and household demand use the same maximum-value columns as
+    # the water-heater summaries, avoiding duplicate peak/max columns.
+    combined_rows.append({
+        "House": house_number,
+        "Measurement": "Service-meter demand (kW)",
+        "Time of max": service_result["timestamp"].split()[1],
+        "Maximum": service_result["peak_kw"],
+        "Peak / XFMR peak (%)": service_result["peak_kw"] / transformer_real_peak_kw * 100.0,
+        "Time of min": "--", "Minimum": "--", "Average": "--",
+        "Daily energy (kWh)": "--",
+    })
+    combined_rows.append({
+        "House": house_number,
+        "Measurement": "Household demand (kW)",
+        "Time of max": household_result["timestamp"].split()[1],
+        "Maximum": household_result["peak_kw"],
+        "Peak / XFMR peak (%)": "--",
+        "Time of min": "--", "Minimum": "--", "Average": "--",
+        "Daily energy (kWh)": "--",
+    })
+
+    power_summary = extrema_summary(heater_df["actual_load"], heater_df["timestamp"])
+    combined_rows.append({
+        "House": house_number,
+        "Measurement": "Water-heater real power (kW)",
+        "Time of max": power_summary["Time of max"],
+        "Maximum": power_summary["Maximum"],
+        "Peak / XFMR peak (%)": "--",
+        "Time of min": power_summary["Time of min"],
+        "Minimum": power_summary["Minimum"],
+        "Average": power_summary["Average"],
+        "Daily energy (kWh)": heater_df["actual_load"].sum() * interval_hours,
+    })
+
+    for measurement_name, column, unit in (
+        ("Tank temperature (°F)", "temperature", "°F"),
+        ("Water draw (gpm)", "water_demand", "gpm"),
+    ):
+        summary = extrema_summary(heater_df[column], heater_df["timestamp"])
+        combined_rows.append({
+            "House": house_number,
+            "Measurement": measurement_name,
+            "Time of max": summary["Time of max"],
+            "Maximum": summary["Maximum"],
+            "Peak / XFMR peak (%)": "--",
+            "Time of min": summary["Time of min"],
+            "Minimum": summary["Minimum"],
+            "Average": summary["Average"],
+            "Daily energy (kWh)": "--",
+        })
+
+table_2 = pd.DataFrame(combined_rows, columns=[
+    "House", "Measurement", "Time of max", "Maximum",
+    "Peak / XFMR peak (%)", "Time of min", "Minimum", "Average",
+    "Daily energy (kWh)",
+])
+print_table_first_column_left(table_2, {
+    "Maximum": lambda value: "--" if value == "--" else f"{value:.3f}",
+    "Peak / XFMR peak (%)": lambda value: "--" if value == "--" else f"{value:.1f}",
+    "Minimum": lambda value: "--" if value == "--" else f"{value:.3f}",
+    "Average": lambda value: "--" if value == "--" else f"{value:.3f}",
+    "Daily energy (kWh)": lambda value: "--" if value == "--" else f"{value:.3f}",
+})
+print(
+    f"XFMR peak real-power input: {transformer_real_peak_kw:.3f} kW "
+    f"at {transformer_real_peak_timestamp.split()[1]}. "
+    "Service-meter demand includes household and water-heater demand; "
+    "household demand is from the supplied profile and excludes water heating. "
+    "Water-heater power, tank temperature, and water draw are recorded separately. "
+    "Maximum, minimum, and average values use the units stated in each measurement label; "
+    "daily energy is in kWh."
+)
+
+def format_time(timestamp):
+    """Extract the clock time, avoiding the timezone abbreviation."""
+    match = re.search(r"\b(\d{2}:\d{2}:\d{2})\b", str(timestamp))
+    return match.group(1) if match else str(timestamp)
+
+
+# Tables 6 and 7 are consolidated into one four-case comparison table.
+# The comparison uses coincident apparent power, the lowest individual
+# 120-V line-to-neutral service leg, and cumulative daily service-meter energy.
+print("\nTABLE 3. FOUR-CASE COINCIDENT DEMAND, MINIMUM SERVICE VOLTAGE, AND DAILY ENERGY")
+
+comparison_cases = ("const_Z", "const_I", "const_P", "ZIP")
+four_case_rows = []
+report_summary_rows = []
+missing_four_case_files = []
+
+for comparison_case in comparison_cases:
+    case_recorder_name = (
+        f"{comparison_case}_{TRANSFORMER_RATING_KVA:g}kVA"
     )
 
-# Compare average P and Q across the two transformer boundaries.
-# Positive differences indicate that the upstream measurement exceeds the
-# downstream measurement. The low-side customer values are the sum of all
-# three customer meters at each timestamp, averaged over the simulation.
-# Instantaneous active-power differences across each boundary (W).
-# Integrate the first 1439 one-minute samples, matching the interval convention
-# already used for the shared-transformer loss-energy calculation above.
-high_side_difference_w = sub_meter_power - transformer_input
-low_side_difference_w = transformer_output - combined_service_power
-high_side_loss_energy_kwh = (
-    high_side_difference_w.iloc[:-1].sum() * interval_hours / 1000.0
-)
-low_side_loss_energy_kwh = (
-    low_side_difference_w.iloc[:-1].sum() * interval_hours / 1000.0
-)
+    case_meter_dfs = {}
+    case_water_heater_dfs = {}
+    for house_number in SELECTED_HOUSES:
+        meter_file = RESULTS_DIR / (
+            f"out_{case_recorder_name}_m{house_number}.csv"
+        )
+        if not meter_file.is_file():
+            missing_four_case_files.append(meter_file.name)
+            continue
 
-boundary_rows = [
-    (
-        "High side: Sub-meter -> Pole-top XFMR input",
-        sub_meter_average_power,
-        transformer_average_input,
-        (sub_meter_average_power - transformer_average_input) * 1000.0,
-        sub_meter_average_reactive_power,
-        transformer_average_input_q,
-        (sub_meter_average_reactive_power - transformer_average_input_q) * 1000.0,
-    ),
-    (
-        "Low side: Pole-top XFMR output -> customer meters",
-        transformer_average_output,
-        combined_average_power,
-        (transformer_average_output - combined_average_power) * 1000.0,
-        transformer_average_output_q,
-        combined_average_reactive_power,
-        (transformer_average_output_q - combined_average_reactive_power) * 1000.0,
-    ),
-]
+        case_meter_df = check_recorder(
+            read_recorder(meter_file), meter_file.name
+        )
+        if case_meter_df["timestamp"].tolist() != sub_meter_timestamps:
+            raise ValueError(
+                f"{meter_file.name} timestamps do not match the base-case "
+                "sub-meter timestamps."
+            )
+        required_case_columns = {
+            "measured_voltage_1", "measured_voltage_2",
+            "measured_current_1", "measured_current_2",
+        }
+        missing_case_columns = required_case_columns.difference(
+            case_meter_df.columns
+        )
+        if missing_case_columns:
+            raise ValueError(
+                f"{meter_file.name} is missing columns: "
+                f"{', '.join(sorted(missing_case_columns))}"
+            )
+        case_meter_dfs[house_number] = case_meter_df
 
-print("\nSOURCE-TO-SERVICE POWER COMPARISON")
-print(
-    f"{'Boundary':<50}"
-    f"{'Upstream P':>12}{'Downstream P':>14}{'Delta P (W)':>13}"
-    f"{'Upstream Q':>12}{'Downstream Q':>14}{'Delta Q (var)':>15}"
-)
-print("-" * 130)
-for boundary, upstream_p, downstream_p, delta_p, upstream_q, downstream_q, delta_q in boundary_rows:
-    print(
-        f"{boundary:<50}"
-        f"{fmt_sig(upstream_p):>12}{fmt_sig(downstream_p):>14}{fmt_sig(delta_p):>13}"
-        f"{fmt_sig(upstream_q):>12}{fmt_sig(downstream_q):>14}{fmt_sig(delta_q):>15}"
+        water_heater_file = RESULTS_DIR / (
+            f"out_{case_recorder_name}_wh{house_number}.csv"
+        )
+        if not water_heater_file.is_file():
+            missing_four_case_files.append(water_heater_file.name)
+            continue
+        case_water_heater_df = read_recorder(water_heater_file)
+        required_heater_columns = {"timestamp", "actual_load"}
+        missing_heater_columns = required_heater_columns.difference(
+            case_water_heater_df.columns
+        )
+        if missing_heater_columns:
+            raise ValueError(
+                f"{water_heater_file.name} is missing columns: "
+                f"{', '.join(sorted(missing_heater_columns))}"
+            )
+        if case_water_heater_df["timestamp"].tolist() != sub_meter_timestamps:
+            raise ValueError(
+                f"{water_heater_file.name} timestamps do not match the "
+                f"{comparison_case} sub-meter recorder."
+            )
+        case_water_heater_df["actual_load"] = pd.to_numeric(
+            case_water_heater_df["actual_load"], errors="raise"
+        )
+        case_water_heater_dfs[house_number] = case_water_heater_df
+
+    transformer_file = RESULTS_DIR / f"out_{case_recorder_name}_xfmr.csv"
+    if not transformer_file.is_file():
+        missing_four_case_files.append(transformer_file.name)
+        continue
+
+    case_transformer_df = read_recorder(transformer_file)
+    required_case_transformer_columns = {"timestamp", "power_in", "current_in_C"}
+    missing_case_transformer_columns = (
+        required_case_transformer_columns.difference(
+            case_transformer_df.columns
+        )
     )
-print("\nACTIVE-ENERGY DIFFERENCES ACROSS TRANSFORMER BOUNDARIES")
-energy_rows = [
-    ("High side: Sub-meter -> Pole-top XFMR input", high_side_loss_energy_kwh),
-    ("Transformer: Pole-top XFMR input -> Pole-top XFMR output", transformer_loss_energy),
-    ("Low side: Pole-top XFMR output -> customer meters", low_side_loss_energy_kwh),
-]
-print(f"{'Boundary':<57}{'Energy difference (kWh)':>25}")
-print("-" * 82)
-for boundary, energy_kwh in energy_rows:
-    print(f"{boundary:<57}{energy_kwh:>25.6f}")
-print("Note: Values are active-energy differences calculated from real-power differences.")
+    if missing_case_transformer_columns:
+        raise ValueError(
+            f"{transformer_file.name} is missing columns: "
+            f"{', '.join(sorted(missing_case_transformer_columns))}"
+        )
+    if case_transformer_df["timestamp"].tolist() != sub_meter_timestamps:
+        raise ValueError(
+            f"{transformer_file.name} timestamps do not match the "
+            "base-case sub-meter timestamps."
+        )
 
+    # Substation meter recorder provides upstream cumulative energy.
+    case_submeter_file = RESULTS_DIR / f"out_{case_recorder_name}_submeter.csv"
+    if not case_submeter_file.is_file():
+        missing_four_case_files.append(case_submeter_file.name)
+        continue
+    case_submeter_df = read_recorder(case_submeter_file)
+    required_submeter_columns = {"timestamp", "measured_real_energy"}
+    missing_submeter_columns = required_submeter_columns.difference(
+        case_submeter_df.columns
+    )
+    if missing_submeter_columns:
+        raise ValueError(
+            f"{case_submeter_file.name} is missing columns: "
+            f"{', '.join(sorted(missing_submeter_columns))}"
+        )
+    if case_submeter_df["timestamp"].tolist() != sub_meter_timestamps:
+        raise ValueError(
+            f"{case_submeter_file.name} timestamps do not match the "
+            f"{comparison_case} recorder timestamps."
+        )
 
-print("\nSHARED TRANSFORMER CHECK")
-print(f"Average real-power input: {transformer_average_input:.6f} kW")
-print(f"Average real-power output: {transformer_average_output:.6f} kW")
-print(f"Average real-power loss: {transformer_average_loss_w:.6f} W")
-print(f"Average loss as percentage of input: {transformer_loss_percent:.5f} %")
-print(f"Maximum recorded loss: {transformer_max_loss_w:.6f} W")
-print(f"Maximum-loss timestamp: {transformer_max_loss_time}")
-print(f"Estimated transformer loss energy: {transformer_loss_energy:.6f} kWh")
+    if (
+        len(case_meter_dfs) != len(SELECTED_HOUSES)
+        or len(case_water_heater_dfs) != len(SELECTED_HOUSES)
+    ):
+        continue
 
+    # Coincident secondary apparent power: sum P and Q at each timestamp,
+    # then calculate the magnitude of the resulting complex power.
+    total_service_p = sum(
+        pd.to_numeric(
+            case_meter_dfs[h]["measured_real_power"], errors="raise"
+        )
+        for h in SELECTED_HOUSES
+    )
+    total_service_q = sum(
+        pd.to_numeric(
+            case_meter_dfs[h]["measured_reactive_power"], errors="raise"
+        )
+        for h in SELECTED_HOUSES
+    )
+    secondary_apparent_power = (
+        total_service_p.pow(2) + total_service_q.pow(2)
+    ).pow(0.5)
+    secondary_peak_index = secondary_apparent_power.idxmax()
+
+    # Transformer-input apparent power from the recorded complex input.
+    transformer_input_complex_case = case_transformer_df["power_in"].apply(
+        complex_value
+    )
+    transformer_apparent_power = transformer_input_complex_case.apply(abs)
+    transformer_peak_index = transformer_apparent_power.idxmax()
+
+    # Find the minimum secondary line-to-line voltage across all houses.
+    # GridLAB-D's triplex-meter V1 and V2 readings use the same reference-angle
+    # convention, so the split-phase line-to-line magnitude is |V1| + |V2|.
+    minimum_service_voltage = float("inf")
+    minimum_voltage_index = None
+    minimum_voltage_house = None
+
+    for house_number, case_meter_df in case_meter_dfs.items():
+        voltage_1_magnitude = case_meter_df["measured_voltage_1"].apply(
+            lambda value: abs(complex_value(value))
+        )
+        voltage_2_magnitude = case_meter_df["measured_voltage_2"].apply(
+            lambda value: abs(complex_value(value))
+        )
+        line_to_line_voltage = voltage_1_magnitude + voltage_2_magnitude
+        line_to_line_min_index = line_to_line_voltage.idxmin()
+        line_to_line_minimum = line_to_line_voltage.loc[line_to_line_min_index]
+        if line_to_line_minimum < minimum_service_voltage:
+            minimum_service_voltage = line_to_line_minimum
+            minimum_voltage_index = line_to_line_min_index
+            minimum_voltage_house = house_number
+
+    # Report-ready aggregate metrics, with one column per load-model case.
+    # Transformer P and Q are taken at the instant of maximum input apparent power.
+    transformer_peak_complex = transformer_input_complex_case.loc[transformer_peak_index]
+    transformer_peak_p_kw = transformer_peak_complex.real / 1000.0
+    transformer_peak_q_kvar = transformer_peak_complex.imag / 1000.0
+    transformer_peak_s_kva = abs(transformer_peak_complex) / 1000.0
+    transformer_current = case_transformer_df["current_in_C"].apply(
+        lambda value: abs(complex_value(value))
+    )
+    transformer_peak_current_a = transformer_current.max()
+
+    # Integrate transformer input real power over the 24-hour recording period.
+    transformer_input_energy_kwh = (
+        transformer_input_complex_case.apply(lambda value: value.real)
+        .iloc[:-1].sum() * interval_hours / 1000.0
+    )
+    substation_meter_energy_kwh = (
+        pd.to_numeric(case_submeter_df["measured_real_energy"], errors="raise")
+        .iloc[-1] / 1000.0
+    )
+    customer_combined_energy_kwh = sum(
+        pd.to_numeric(
+            case_meter_dfs[h]["measured_real_energy"], errors="raise"
+        ).iloc[-1]
+        for h in SELECTED_HOUSES
+    ) / 1000.0
+    system_losses_kwh = substation_meter_energy_kwh - customer_combined_energy_kwh
+
+    coincident_meter_peak_kva = (
+        secondary_apparent_power.loc[secondary_peak_index] / 1000.0
+    )
+    total_water_heater_energy_kwh = sum(
+        case_water_heater_dfs[h]["actual_load"].sum() * interval_hours
+        for h in SELECTED_HOUSES
+    )
+    report_summary_rows.append({
+        "Case": comparison_case,
+        "Transformer peak Pin (kW)": transformer_peak_p_kw,
+        "Transformer peak Qin (kvar)": transformer_peak_q_kvar,
+        "Transformer peak Sin (kVA)": transformer_peak_s_kva,
+        "Peak primary current (A)": transformer_peak_current_a,
+        "Transformer input energy (kWh)": transformer_input_energy_kwh,
+        "Coincident meter peak (kVA)": coincident_meter_peak_kva,
+        "Substation meter energy (kWh)": substation_meter_energy_kwh,
+        "Customer combined energy (kWh)": customer_combined_energy_kwh,
+        "System losses (kWh)": system_losses_kwh,
+        "Minimum service voltage (V)": minimum_service_voltage,
+        "Minimum service voltage (pu)": minimum_service_voltage / 240.0,
+        "Total water-heater energy (kWh)": total_water_heater_energy_kwh,
+    })
+
+    # Daily energy is the final cumulative real-energy reading from each
+    # service meter, matching the convention used in Table 1.
+    daily_energy_kwh = sum(
+        case_meter_dfs[h]["measured_real_energy"].iloc[-1]
+        for h in SELECTED_HOUSES
+    ) / 1000.0
+
+    # Case-level transformer and coincident secondary peaks are repeated for
+    # each house; house-level metrics are calculated from that house's meter.
+    for house_number, case_meter_df in case_meter_dfs.items():
+        house_p = pd.to_numeric(
+            case_meter_df["measured_real_power"], errors="raise"
+        )
+        house_q = pd.to_numeric(
+            case_meter_df["measured_reactive_power"], errors="raise"
+        )
+        house_apparent_power = (house_p.pow(2) + house_q.pow(2)).pow(0.5)
+        house_peak_index = house_apparent_power.idxmax()
+
+        house_min_voltage = float("inf")
+        house_min_voltage_leg = None
+        for leg_number, voltage_column in (
+            (1, "measured_voltage_1"),
+            (2, "measured_voltage_2"),
+        ):
+            voltage_magnitudes = case_meter_df[voltage_column].apply(
+                lambda value: abs(complex_value(value))
+            )
+            leg_minimum = voltage_magnitudes.min()
+            if leg_minimum < house_min_voltage:
+                house_min_voltage = leg_minimum
+                house_min_voltage_leg = leg_number
+
+        # GridLAB-D triplex-meter V1 and V2 use the same reference-angle
+        # convention; for the split-phase service, V12 = |V1| + |V2|.
+        # The per-unit base is the nominal 240-V line-to-line voltage.
+        voltage_1_magnitude = case_meter_df["measured_voltage_1"].apply(
+            lambda value: abs(complex_value(value))
+        )
+        voltage_2_magnitude = case_meter_df["measured_voltage_2"].apply(
+            lambda value: abs(complex_value(value))
+        )
+        line_to_line_voltage = voltage_1_magnitude + voltage_2_magnitude
+        house_min_line_to_line_voltage = line_to_line_voltage.min()
+
+        house_daily_energy_kwh = (
+            pd.to_numeric(
+                case_meter_df["measured_real_energy"], errors="raise"
+            ).iloc[-1] / 1000.0
+        )
+        house_water_heater_energy_kwh = (
+            case_water_heater_dfs[house_number]["actual_load"].sum()
+            * interval_hours
+        )
+
+        # Maximum service current is the greatest recorded magnitude across
+        # both 120-V meter legs and all timestamps for this house and case.
+        house_current_max_a = max(
+            case_meter_df[column].apply(
+                lambda value: abs(complex_value(value))
+            ).max()
+            for column in ("measured_current_1", "measured_current_2")
+        )
+
+        four_case_rows.append({
+            "Case": comparison_case,
+            "House": house_number,
+            "XFMR input peak (kVA)": (
+                transformer_apparent_power.loc[transformer_peak_index] / 1000.0
+            ),
+            "XFMR peak loading (%)": (
+                transformer_apparent_power.loc[transformer_peak_index]
+                / (TRANSFORMER_RATING_KVA * 1000.0) * 100.0
+            ),
+            "Coincident secondary peak (kVA)": (
+                secondary_apparent_power.loc[secondary_peak_index] / 1000.0
+            ),
+            "House peak (kVA)": (
+                house_apparent_power.loc[house_peak_index] / 1000.0
+            ),
+            "House maximum current (A)": house_current_max_a,
+            "Minimum service voltage (V)": house_min_voltage,
+            "Minimum line-to-line voltage (V)": house_min_line_to_line_voltage,
+            "Daily energy (kWh)": house_daily_energy_kwh,
+            "Water-heater energy (kWh)": house_water_heater_energy_kwh,
+        })
+
+if missing_four_case_files:
+    print("Four-case comparison is incomplete. Missing recorder files:")
+    for missing_file in sorted(set(missing_four_case_files)):
+        print(f"  - {missing_file}")
+    print(
+        "Run the missing GridLAB-D cases, then rerun this analysis "
+        "to populate the complete comparison table."
+    )
+
+if four_case_rows:
+    four_case_table = pd.DataFrame(four_case_rows, columns=[
+        "Case", "House", "XFMR input peak (kVA)",
+        "XFMR peak loading (%)", "Coincident secondary peak (kVA)",
+        "House peak (kVA)", "House maximum current (A)",
+        "Minimum service voltage (V)", "Daily energy (kWh)",
+        "Water-heater energy (kWh)",
+    ])
+    # Group all four load-model cases for House 1, then House 2, then House 3.
+    four_case_table["Case"] = pd.Categorical(
+        four_case_table["Case"],
+        categories=comparison_cases,
+        ordered=True,
+    )
+    four_case_table = four_case_table.sort_values(
+        ["House", "Case"]
+    ).reset_index(drop=True)
+    print_table_with_wrapped_headers(
+        four_case_table,
+        {
+            "Case": "Case",
+            "House": "House",
+            "XFMR input peak (kVA)": "XFMR input peak\n(kVA)",
+            "XFMR peak loading (%)": "XFMR peak\nloading (%)",
+            "Coincident secondary peak (kVA)": "Coincident secondary\npeak (kVA)",
+            "House peak (kVA)": "House peak\n(kVA)",
+            "House maximum current (A)": "House maximum\ncurrent (A)",
+            "Minimum service voltage (V)": "Minimum service\nvoltage (V / pu)",
+            "Daily energy (kWh)": "Daily energy\n(kWh)",
+            "Water-heater energy (kWh)": "Water-heater energy\n(kWh)",
+        },
+        {
+            "XFMR input peak (kVA)": "{:.3f}".format,
+            "XFMR peak loading (%)": "{:.2f}".format,
+            "Coincident secondary peak (kVA)": "{:.3f}".format,
+            "House peak (kVA)": "{:.3f}".format,
+            "House maximum current (A)": "{:.3f}".format,
+            "Minimum service voltage (V)": lambda value: f"{value:.3f} / {value / 120.0:.4f}",
+            "Daily energy (kWh)": "{:.3f}".format,
+            "Water-heater energy (kWh)": "{:.3f}".format,
+        },
+    )
+    print(
+        "Note: Each row reports one house within one load-model case. "
+        "Transformer input peak, transformer loading, and coincident "
+        "secondary peak are case-level values repeated for the three houses. "
+        "House peak is the maximum timestamp-aligned apparent power at that "
+        "service meter; house maximum current is the maximum magnitude "
+        "recorded across both service-meter legs; minimum voltage is the "
+        "lower of that house's two 120-V line-to-neutral legs. Daily energy "
+        "is that house's cumulative service-meter real energy, and water-heater "
+        "energy is calculated from its recorded actual_load over the day."
+    )
+else:
+    print("No complete four-case comparison data were available.")
 
 # -----------------------------------------------------------------------------
 # GENERATE SOURCE-TO-SERVICE DIFFERENCE AND VOLTAGE FIGURE
@@ -656,135 +1387,228 @@ fig.tight_layout(rect=(0, 0.17, 1, 0.92), h_pad=2.0)
 fig.savefig(FIGURE_FILE, format="png", dpi=300, bbox_inches="tight")
 plt.close(fig)
 
-print(f"Updated difference-and-voltage figure saved to: {FIGURE_FILE}")
 
 # -----------------------------------------------------------------------------
-# FOUR-CASE HOUSE POWER AND VOLTAGE COMPARISON
-# This section reads the existing meter CSVs for all four load compositions.
-# It does not rerun GridLAB-D. The constant-P case is the percentage baseline.
+# TASK 2: CURRENT AND WATER-HEATER MEASUREMENT SUMMARY TABLES
 # -----------------------------------------------------------------------------
 
-print("\nFOUR-CASE HOUSE POWER AND VOLTAGE COMPARISON")
+print("\nTABLE 4. TRANSFORMER AND SERVICE-METER CURRENT MEASUREMENTS")
+current_rows = []
 comparison_cases = ("const_Z", "const_I", "const_P", "ZIP")
-comparison_results = {}
-missing_case_files = []
+missing_current_files = []
 
+# Read the transformer and service-meter current recorders for each case.
+# These are the same GridLAB-D output CSV files used in the four-case tables.
 for comparison_case in comparison_cases:
-    comparison_recorder_name = (
+    case_recorder_name = (
         f"{comparison_case}_{TRANSFORMER_RATING_KVA:g}kVA"
     )
-    for house_number in SELECTED_HOUSES:
-        comparison_file = RESULTS_DIR / (
-            f"out_{comparison_recorder_name}_m{house_number}.csv"
-        )
-        if not comparison_file.is_file():
-            missing_case_files.append(comparison_file.name)
-            continue
-
-        comparison_df = read_recorder(comparison_file)
-        required_comparison_columns = {
-            "measured_real_power", "measured_reactive_power",
-            "measured_voltage_1", "measured_voltage_2",
-        }
-        missing_comparison_columns = (
-            required_comparison_columns.difference(comparison_df.columns)
-        )
-        if missing_comparison_columns:
-            raise ValueError(
-                f"{comparison_file.name} is missing columns: "
-                f"{', '.join(sorted(missing_comparison_columns))}"
-            )
-        if len(comparison_df) != EXPECTED_READINGS:
-            raise ValueError(
-                f"{comparison_file.name} contains {len(comparison_df)} readings; "
-                f"expected {EXPECTED_READINGS}."
-            )
-
-        real_power = pd.to_numeric(
-            comparison_df["measured_real_power"], errors="raise"
-        )
-        reactive_power = pd.to_numeric(
-            comparison_df["measured_reactive_power"], errors="raise"
-        )
-        voltage_1 = comparison_df["measured_voltage_1"].apply(
-            lambda value: abs(complex_value(value))
-        )
-        voltage_2 = comparison_df["measured_voltage_2"].apply(
-            lambda value: abs(complex_value(value))
-        )
-        service_voltage = (voltage_1 + voltage_2) / 2.0
-
-        comparison_results[(comparison_case, house_number)] = {
-            "average_p_kw": real_power.mean() / 1000.0,
-            "average_q_kvar": reactive_power.mean() / 1000.0,
-            "average_voltage": service_voltage.mean(),
-            "minimum_voltage": service_voltage.min(),
-            "maximum_voltage": service_voltage.max(),
-        }
-
-if missing_case_files:
-    print(
-        "Comparison is incomplete. The following recorder files are missing:"
+    transformer_file = RESULTS_DIR / f"out_{case_recorder_name}_xfmr.csv"
+    submeter_file = RESULTS_DIR / f"out_{case_recorder_name}_submeter.csv"
+    meter_files = {
+        house_number: RESULTS_DIR / f"out_{case_recorder_name}_m{house_number}.csv"
+        for house_number in SELECTED_HOUSES
+    }
+    required_files = [transformer_file, submeter_file, *meter_files.values()]
+    missing_current_files.extend(
+        file.name for file in required_files if not file.is_file()
     )
-    for missing_file in missing_case_files:
+    if any(not file.is_file() for file in required_files):
+        continue
+
+    case_submeter_df = read_recorder(submeter_file)
+    case_timestamps = case_submeter_df["timestamp"].tolist()
+
+    case_transformer_df = read_recorder(transformer_file)
+    if "current_in_C" not in case_transformer_df.columns:
+        raise ValueError(
+            f"{transformer_file.name} is missing current_in_C. "
+            "Check the transformer recorder properties in main.glm."
+        )
+    if case_transformer_df["timestamp"].tolist() != case_timestamps:
+        raise ValueError(
+            f"{transformer_file.name} timestamps do not match the "
+            f"{comparison_case} sub-meter recorder."
+        )
+
+    transformer_current = case_transformer_df["current_in_C"].apply(
+        complex_value
+    )
+    summary = extrema_summary(
+        transformer_current, case_transformer_df["timestamp"], magnitude=True
+    )
+    current_rows.append((
+        comparison_case, "--", "Transformer input", "Phase C",
+        summary["Time of max"], summary["Maximum"], summary["Time of min"],
+        summary["Minimum"], summary["Average"],
+    ))
+
+    for house_number, meter_file in meter_files.items():
+        meter_df = check_recorder(
+            read_recorder(meter_file), meter_file.name
+        )
+        if meter_df["timestamp"].tolist() != case_timestamps:
+            raise ValueError(
+                f"{meter_file.name} timestamps do not match the "
+                f"{comparison_case} sub-meter recorder."
+            )
+
+        leg_columns = ("measured_current_1", "measured_current_2")
+        for column in leg_columns:
+            if column not in meter_df.columns:
+                raise ValueError(
+                    f"{meter_file.name} is missing {column}. "
+                    "Check the meter recorder properties in main.glm."
+                )
+
+        leg_1 = meter_df[leg_columns[0]].apply(complex_value).apply(abs)
+        leg_2 = meter_df[leg_columns[1]].apply(complex_value).apply(abs)
+
+        # Combine the leg label only when the complete recorded time series match.
+        if leg_1.equals(leg_2):
+            summary = extrema_summary(leg_1, meter_df["timestamp"])
+            current_rows.append((
+                comparison_case, house_number,
+                f"House {house_number} service meter", "Legs 1 & 2",
+                summary["Time of max"], summary["Maximum"],
+                summary["Time of min"], summary["Minimum"],
+                summary["Average"],
+            ))
+        else:
+            for leg_number, current in ((1, leg_1), (2, leg_2)):
+                summary = extrema_summary(current, meter_df["timestamp"])
+                current_rows.append((
+                    comparison_case, house_number,
+                    f"House {house_number} service meter", f"Leg {leg_number}",
+                    summary["Time of max"], summary["Maximum"],
+                    summary["Time of min"], summary["Minimum"],
+                    summary["Average"],
+                ))
+
+if missing_current_files:
+    print("Table 4 is incomplete. Missing recorder files:")
+    for missing_file in sorted(set(missing_current_files)):
         print(f"  - {missing_file}")
-    print(
-        "Run the missing GridLAB-D cases, then rerun this analysis to obtain "
-        "the complete four-case comparison."
+
+if current_rows:
+    table_4 = pd.DataFrame(current_rows, columns=[
+        "Case", "House", "Measurement point", "Phase / leg",
+        "Time of max", "Maximum (A)", "Time of min", "Minimum (A)",
+        "Average (A)",
+    ])
+    table_4["Case"] = pd.Categorical(
+        table_4["Case"], categories=comparison_cases, ordered=True
     )
-
-if comparison_results:
+    table_4 = table_4.sort_values(
+        ["House", "Case"], na_position="first"
+    ).reset_index(drop=True)
+    print_table_first_column_left(table_4, {
+        "Maximum (A)": "{:.3f}".format,
+        "Minimum (A)": "{:.3f}".format,
+        "Average (A)": "{:.3f}".format,
+    })
     print(
-        f"{'Case':<10}{'House':>7}{'P avg (kW)':>14}{'Q avg (kvar)':>15}"
-        f"{'V avg (V)':>14}{'V min (V)':>12}{'V max (V)':>12}"
-        f"{'V avg - 120V':>15}"
-        f"{'P change vs const_P (%)':>25}{'V change vs const_P (%)':>25}"
-    )
-    print("-" * 154)
-
-    for comparison_case in comparison_cases:
-        for house_number in SELECTED_HOUSES:
-            key = (comparison_case, house_number)
-            if key not in comparison_results:
-                continue
-            result = comparison_results[key]
-            baseline = comparison_results.get(("const_P", house_number))
-            if baseline and baseline["average_p_kw"] != 0:
-                delta_p_percent = (
-                    (result["average_p_kw"] - baseline["average_p_kw"])
-                    / baseline["average_p_kw"] * 100.0
-                )
-            else:
-                delta_p_percent = float("nan")
-            if baseline and baseline["average_voltage"] != 0:
-                delta_voltage_percent = (
-                    (result["average_voltage"] - baseline["average_voltage"])
-                    / baseline["average_voltage"] * 100.0
-                )
-            else:
-                delta_voltage_percent = float("nan")
-
-            voltage_deviation_from_nominal = result["average_voltage"] - 120.0
-
-            print(
-                f"{comparison_case:<10}{house_number:>7}"
-                f"{result['average_p_kw']:>14.6f}"
-                f"{result['average_q_kvar']:>15.6f}"
-                f"{result['average_voltage']:>14.6f}"
-                f"{result['minimum_voltage']:>12.3f}"
-                f"{result['maximum_voltage']:>12.3f}"
-                f"{voltage_deviation_from_nominal:>15.6f}"
-                f"{delta_p_percent:>25.4f}"
-                f"{delta_voltage_percent:>25.6f}"
-            )
-
-    print(
-        "\nP and V percentage changes are relative to the same house in "
-        "the const_P case. 'V avg - 120V' is the average service-voltage "
-        "difference from the 120-V nominal value; positive means above 120 V "
-        "and negative means below 120 V."
+        "Note: Current values are magnitudes. Transformer input current is "
+        "phase C; service-meter current is reported for both legs together "
+        "when their complete time series are identical, otherwise each leg "
+        "is listed separately. Each case is calculated from its own recorder files."
     )
 else:
-    print("No comparison recorder files were available.")
+    print("No complete current-measurement data were available.")
 
+# Report-ready summary: metrics are rows and the four load-model cases are columns.
+if len(report_summary_rows) == len(comparison_cases):
+    report_summary_df = pd.DataFrame(report_summary_rows).set_index("Case").T
+    report_summary_df = report_summary_df[["const_Z", "const_I", "const_P", "ZIP"]]
+    report_summary_df.index.name = "Metric (units)"
+    report_summary_df = report_summary_df.reset_index()
+    report_summary_df.loc[
+        report_summary_df["Metric (units)"] == "Minimum service voltage (V)",
+        "Metric (units)",
+    ] = "Minimum secondary line-to-line voltage (V12, V)"
+    print("\n" + "-" * 100)
+    print("SUMMARIZED TABLES FOR THE REPORT")
+    print("-" * 100)
+    print("\nTABLE 5. FOUR-CASE SUMMARY OF AGGREGATE DEMAND, ENERGY, LOSSES, AND MINIMUM SERVICE VOLTAGE")
+    print_table_with_wrapped_headers(
+        report_summary_df,
+        {
+            "Metric (units)": "Metric (units)",
+            "const_Z": "const_Z",
+            "const_I": "const_I",
+            "const_P": "const_P",
+            "ZIP": "ZIP",
+        },
+        {
+            "const_P": "{:.3f}".format,
+            "const_I": "{:.3f}".format,
+            "const_Z": "{:.3f}".format,
+            "ZIP": "{:.3f}".format,
+        },
+    )
+    print(
+        "Note: Transformer peak P, Q, and S are evaluated at the instant of "
+        "maximum transformer input apparent power. Peak primary current is "
+        "the maximum magnitude of recorded phase-C transformer input current. "
+        "Transformer input energy is integrated from real input power; substation "
+        "and customer energies use cumulative meter readings. System losses are "
+        "the difference between substation-meter and combined customer-meter "
+        "energy. Coincident meter peak is calculated from timestamp-aligned "
+        "aggregate P and Q. Minimum secondary line-to-line voltage is the "
+        "lowest value among the three houses. For each split-phase service, "
+        "V12 is calculated as |V1| + |V2| from the two recorded 120-V "
+        "line-to-neutral voltage magnitudes; per-unit voltage uses the nominal "
+        "240-V line-to-line base. Water-heater energy is summed across the "
+        "three houses."
+    )
+elif report_summary_rows:
+    print("Table 5 not printed because the four-case summary is incomplete.")
+
+# Report-ready per-house comparison, formatted like the supplied reference table.
+if four_case_rows:
+    table_6_df = pd.DataFrame(four_case_rows, columns=[
+        "House", "Case", "House peak (kVA)", "Daily energy (kWh)",
+        "Minimum line-to-line voltage (V)", "House maximum current (A)",
+    ])
+    table_6_df["Case"] = pd.Categorical(
+        table_6_df["Case"], categories=comparison_cases, ordered=True
+    )
+    table_6_df = table_6_df.sort_values(
+        ["House", "Case"]
+    ).reset_index(drop=True)
+
+    print("\nTABLE 6. INDIVIDUAL SERVICE-METER PEAK APPARENT POWER, DAILY ENERGY, "
+          "MINIMUM LINE-TO-LINE VOLTAGE, AND PEAK CURRENT")
+    print_table_with_wrapped_headers(
+        table_6_df,
+        {
+            "House": "House",
+            "Case": "ZIP case",
+            "House peak (kVA)": "Peak S (kVA)",
+            "Daily energy (kWh)": "Energy (kWh)",
+            "Minimum line-to-line voltage (V)": "V12,min (V / pu)",
+            "House maximum current (A)": "I12,max (A)",
+        },
+        {
+            "House peak (kVA)": "{:.3f}".format,
+            "Daily energy (kWh)": "{:.3f}".format,
+            "Minimum line-to-line voltage (V)": (
+                lambda value: f"{value:.2f} / {value / 240.0:.4f}"
+            ),
+            "House maximum current (A)": "{:.2f}".format,
+        },
+    )
+    print(
+        "Note: Each house is grouped across the four load-model cases. "
+        "Peak S is the maximum apparent power calculated from timestamp-aligned "
+        "service-meter real and reactive power. Energy is the final cumulative "
+        "service-meter real-energy reading. V12,min is calculated for each "
+        "split-phase service as |V1| + |V2|, using the two recorded 120-V "
+        "line-to-neutral voltage magnitudes; per-unit voltage uses a nominal "
+        "240-V line-to-line base. I12,max is the maximum recorded current "
+        "magnitude on either of the two service-meter legs."
+    )
+
+print("\nSAVED FILES")
+print(f"Figure: {FIGURE_FILE}")
 print("\nAnalysis completed successfully.")
