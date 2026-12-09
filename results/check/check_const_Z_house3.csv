@@ -1,6 +1,11 @@
 # file...... results/check/check_const_Z_house3.csv
+<<<<<<< HEAD
 # date...... Fri Dec 04 19:24:10 2026
 # user...... cocop
+=======
+# date...... Sun Dec  6 11:12:12 2026
+# user...... polet
+>>>>>>> origin/dielectrica/work_space
 # host...... (null)
 # target.... triplex_load 39
 # trigger... (none)

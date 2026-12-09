@@ -1,0 +1,5 @@
+Rating (kVA),Peak loading (%),Overload duration (min),Result,Worst ZIP case
+25.0,39.52012148005621,0,Pass,const_P
+15.0,65.86686913342702,0,Pass,const_P
+10.0,98.80030370014052,0,Pass,const_P
+5.0,197.60060740028104,202,Fail,const_P
