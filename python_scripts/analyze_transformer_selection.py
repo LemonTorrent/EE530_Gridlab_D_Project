@@ -14,7 +14,7 @@ Expected filenames in --data-dir:
 (and equivalent names for each rating passed with --ratings).
 
 Run from the project root:
-  python python_scripts/analyze_transformer_selection.py --ratings 10 15 25
+  python python_scripts/analyze_transformer_selection.py --ratings 5 10 15 25
 
 Optional:
   --data-dir results
