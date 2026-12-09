@@ -1,5 +1,6 @@
 import re
 from pathlib import Path
+from typing import Optional
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -70,11 +71,27 @@ def plot_day(
     curves: dict[str, pd.Series],
     title: str,
     output_path: Path,
+    secondary_curve: Optional[tuple[str, pd.Series, str]] = None,
 ) -> None:
     figure, axis = plt.subplots(figsize=(11, 5.5))
     for label, values in curves.items():
         hour = values.index.hour + values.index.minute / 60
         axis.plot(hour, values.to_numpy(), label=label, linewidth=1.5)
+
+    axes = [axis]
+    if secondary_curve is not None:
+        label, values, ylabel = secondary_curve
+        secondary_axis = axis.twinx()
+        hour = values.index.hour + values.index.minute / 60
+        secondary_axis.plot(
+            hour,
+            values.to_numpy(),
+            label=label,
+            linewidth=1.5,
+            linestyle=":",
+        )
+        secondary_axis.set_ylabel(ylabel)
+        axes.append(secondary_axis)
 
     axis.set_title(title)
     axis.set_xlabel("Simulation time")
@@ -82,7 +99,8 @@ def plot_day(
     axis.set_xlim(0, 24)
     axis.set_xticks(range(0, 25, 2))
     axis.grid(True, alpha=0.3)
-    axis.legend()
+    lines = [line for current_axis in axes for line in current_axis.get_lines()]
+    axis.legend(lines, [line.get_label() for line in lines])
     figure.tight_layout()
     figure.savefig(output_path, dpi=180)
     plt.close(figure)
@@ -135,6 +153,17 @@ def plot_run(case: str, rating: str, meter_paths: dict[int, Path]) -> None:
         )
         for house in HOUSES
     }
+    average_tank_temperature = sum(
+        pd.to_numeric(
+            require_column(
+                waterheater_frames[house],
+                "temperature",
+                waterheater_paths[house],
+            ),
+            errors="raise",
+        )
+        for house in HOUSES
+    ) / len(HOUSES)
     household_power = {
         house: service_power[house] - heater_power[house] for house in HOUSES
     }
@@ -151,6 +180,7 @@ def plot_run(case: str, rating: str, meter_paths: dict[int, Path]) -> None:
         day_index = reference_index[day_mask]
         date_text = day.strftime("%Y-%m-%d")
         daily = lambda series: series.loc[day_index] / 1000
+        daily_temperature = lambda series: series.loc[day_index]
 
         plot_day(
             {
@@ -163,10 +193,17 @@ def plot_run(case: str, rating: str, meter_paths: dict[int, Path]) -> None:
         plot_day(
             {
                 **{f"Water heater {house}": daily(heater_power[house]) for house in HOUSES},
-                "All water heaters": daily(sum(heater_power.values())),
+                "COMBINED SERVICE-METER REAL POWER (kW)": daily(
+                    sum(service_power.values())
+                ),
             },
             f"Water-heater demand: {date_text}",
             FIGURES_DIR / f"{run_name}_{date_text}_water_heater_demand.png",
+            (
+                "Average tank temperature",
+                daily_temperature(average_tank_temperature),
+                "Average tank temperature (°F)",
+            ),
         )
         total_service = sum(service_power.values())
         plot_day(
