@@ -192,7 +192,7 @@ def plot_run(case: str, rating: str, meter_paths: dict[int, Path]) -> None:
         )
         plot_day(
             {
-                **{f"Water heater {house}": daily(heater_power[house]) for house in HOUSES},
+                # **{f"Water heater {house}": daily(heater_power[house]) for house in HOUSES},
                 "COMBINED SERVICE-METER REAL POWER (kW)": daily(
                     sum(service_power.values())
                 ),
