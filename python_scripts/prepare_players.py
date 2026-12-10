@@ -4,7 +4,7 @@ from pathlib import Path
 import pandas as pd
 
 PF = 0.95
-SELECTED_HOUSES = (1, 2, 3)
+SELECTED_HOUSES = (1, 2, 5)
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PROFILE_DIR = PROJECT_ROOT / "data" / "household_profiles"
 PLAYER_DIR = PROJECT_ROOT / "GridLAB-D_models"
@@ -15,6 +15,12 @@ profiles = [
     (house_number, PROFILE_DIR / f"house_profile_{house_number}.csv")
     for house_number in SELECTED_HOUSES
 ]
+
+water_profiles = [
+    (house_number, WATER_DRAW_DIR / f"water_draw_{profile_number}.csv")
+    for house_number, profile_number in zip(SELECTED_HOUSES, SELECTED_WATER_DRAWS)
+]
+
 missing_profiles = [path for _, path in profiles if not path.is_file()]
 if missing_profiles:
     missing_names = ", ".join(path.name for path in missing_profiles)
@@ -78,8 +84,9 @@ object house {{
     heating_system_type NONE;
     cooling_system_type NONE;
     auxiliary_system_type NONE;
+    fan_type NONE;                               
     object waterheater {{
-        name wh_h{house_number};
+        name wh_{house_number};
         location INSIDE;
         tank_volume 50.0;
         tank_setpoint 120.0;
@@ -97,14 +104,14 @@ object house {{
 
 object recorder {{
     parent meter_h{house_number};
-    property measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1;
+    property measured_real_energy,measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1, measured_current_2;    
     interval 60;
     file "out_${{CASE_NAME}}_${{XFMR_KVA}}kVA_m{house_number}.csv";
 }}
 
 object recorder {{
-    parent wh_{house_number};
-    property actual_power,temperature,water_demand;
+    parent wh_h{house_number};                                      
+    property actual_load,temperature,water_demand;
     interval 60;
     file "out_${{CASE_NAME}}_${{XFMR_KVA}}kVA_wh{house_number}.csv";
 }}""")

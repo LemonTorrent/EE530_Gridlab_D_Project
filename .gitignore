@@ -12,3 +12,6 @@ __pycache__/
 
 # VS Code local settings
 .vscode/
+
+# GridLAB-D generated files
+gridlabd.xml

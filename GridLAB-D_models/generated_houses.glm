@@ -27,7 +27,7 @@ object triplex_load {
     power_pf_12     0.95;
     object player {
         property base_power_12;
-        file "GridLAB-D_models/house_1_load.player";
+        file "GridLAB-D_models/house_1_load.player";   
     };
 }
 
@@ -37,35 +37,38 @@ object house {
     heating_system_type NONE;
     cooling_system_type NONE;
     auxiliary_system_type NONE;
+    fan_type NONE;                               
     object waterheater {
         name wh_h1;
         location INSIDE;
         tank_volume 50.0;
         tank_setpoint 120.0;
         thermostat_deadband 2.0;
+        heat_mode ELECTRIC;                     
         heating_element_capacity 4.5 kW;
         inlet_water_temperature 60.0;
         tank_UA 3.3;
         temperature 120.0;
         object player {
             property water_demand;
-            file "data/water_draw/water_draw.csv";
+            file "data/water_draw/water_draw_1.csv";  
         };
     };
 }
 
 object recorder {
     parent meter_h1;
-    property measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1;
+    property measured_real_energy,measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1, measured_current_2;    
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_m1.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_m1.csv";
 }
 
+
 object recorder {
-    parent wh_1;
-    property actual_power,temperature,water_demand;
+    parent wh_h1;                                      
+    property actual_load,temperature,water_demand;
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_wh1.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_wh1.csv";
 }
 
 // HOUSE 2
@@ -97,7 +100,7 @@ object triplex_load {
     power_pf_12     0.95;
     object player {
         property base_power_12;
-        file "GridLAB-D_models/house_2_load.player";
+        file "GridLAB-D_models/house_2_load.player";   
     };
 }
 
@@ -107,35 +110,38 @@ object house {
     heating_system_type NONE;
     cooling_system_type NONE;
     auxiliary_system_type NONE;
+    fan_type NONE;                               
     object waterheater {
         name wh_h2;
         location INSIDE;
         tank_volume 50.0;
         tank_setpoint 120.0;
         thermostat_deadband 2.0;
+        heat_mode ELECTRIC;                     
         heating_element_capacity 4.5 kW;
         inlet_water_temperature 60.0;
         tank_UA 3.3;
         temperature 120.0;
         object player {
             property water_demand;
-            file "data/water_draw/water_draw.csv";
+            file "data/water_draw/water_draw_2.csv";  
         };
     };
 }
 
 object recorder {
     parent meter_h2;
-    property measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1;
+    property measured_real_energy,measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1, measured_current_2;    
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_m2.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_m2.csv";
 }
 
+
 object recorder {
-    parent wh_2;
-    property actual_power,temperature,water_demand;
+    parent wh_h2;                                      
+    property actual_load,temperature,water_demand;
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_wh2.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_wh2.csv";
 }
 
 // HOUSE 3
@@ -167,7 +173,7 @@ object triplex_load {
     power_pf_12     0.95;
     object player {
         property base_power_12;
-        file "GridLAB-D_models/house_3_load.player";
+        file "GridLAB-D_models/house_3_load.player";   
     };
 }
 
@@ -177,33 +183,36 @@ object house {
     heating_system_type NONE;
     cooling_system_type NONE;
     auxiliary_system_type NONE;
+    fan_type NONE;                               
     object waterheater {
         name wh_h3;
         location INSIDE;
         tank_volume 50.0;
         tank_setpoint 120.0;
         thermostat_deadband 2.0;
+        heat_mode ELECTRIC;                     
         heating_element_capacity 4.5 kW;
         inlet_water_temperature 60.0;
         tank_UA 3.3;
         temperature 120.0;
         object player {
             property water_demand;
-            file "data/water_draw/water_draw.csv";
+            file "data/water_draw/water_draw_3.csv";  
         };
     };
 }
 
 object recorder {
     parent meter_h3;
-    property measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1;
+    property measured_real_energy,measured_real_power,measured_reactive_power,measured_voltage_1,measured_voltage_2,measured_current_1, measured_current_2;    
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_m3.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_m3.csv";
 }
 
+
 object recorder {
-    parent wh_3;
-    property actual_power,temperature,water_demand;
+    parent wh_h3;                                      
+    property actual_load,temperature,water_demand;
     interval 60;
-    file "out_${CASE_NAME}_${XFMR_KVA}kVA_wh3.csv";
+    file "results/out_${CASE_NAME}_${XFMR_KVA}kVA_wh3.csv";
 }
