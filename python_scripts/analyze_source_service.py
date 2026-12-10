@@ -1042,11 +1042,6 @@ for comparison_case in comparison_cases:
     )
     transformer_peak_current_a = transformer_current.max()
 
-    # Integrate transformer input real power over the 24-hour recording period.
-    transformer_input_energy_kwh = (
-        transformer_input_complex_case.apply(lambda value: value.real)
-        .iloc[:-1].sum() * interval_hours / 1000.0
-    )
     substation_meter_energy_kwh = (
         pd.to_numeric(case_submeter_df["measured_real_energy"], errors="raise")
         .iloc[-1] / 1000.0
@@ -1072,7 +1067,6 @@ for comparison_case in comparison_cases:
         "Transformer peak Qin (kvar)": transformer_peak_q_kvar,
         "Transformer peak Sin (kVA)": transformer_peak_s_kva,
         "Peak primary current (A)": transformer_peak_current_a,
-        "Transformer input energy (kWh)": transformer_input_energy_kwh,
         "Coincident meter peak (kVA)": coincident_meter_peak_kva,
         "Substation meter energy (kWh)": substation_meter_energy_kwh,
         "Customer combined energy (kWh)": customer_combined_energy_kwh,
@@ -1550,8 +1544,8 @@ if len(report_summary_rows) == len(comparison_cases):
         "Note: Transformer peak P, Q, and S are evaluated at the instant of "
         "maximum transformer input apparent power. Peak primary current is "
         "the maximum magnitude of recorded phase-C transformer input current. "
-        "Transformer input energy is integrated from real input power; substation "
-        "and customer energies use cumulative meter readings. System losses are "
+        "Substation and customer energies use cumulative meter readings. System "
+        "losses are "
         "the difference between substation-meter and combined customer-meter "
         "energy. Coincident meter peak is calculated from timestamp-aligned "
         "aggregate P and Q. Minimum secondary line-to-line voltage is the "
